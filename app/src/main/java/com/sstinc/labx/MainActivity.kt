@@ -262,7 +262,8 @@ fun MainScreen(
                     onSave = { updatedUser ->
                         user = updatedUser
                         showProfile = false
-                    }
+                    },
+                    isStaff = isStaff
                 )
             }
         }
@@ -351,7 +352,8 @@ fun ScreenWithTopBar(
 fun ProfileScreen(
     uid: String,
     onDismiss: () -> Unit,
-    onSave: (User) -> Unit
+    onSave: (User) -> Unit,
+    isStaff: Boolean
 ) {
     val db = remember { FirebaseFirestore.getInstance() }
 
@@ -441,12 +443,14 @@ fun ProfileScreen(
                 )
                 Spacer(Modifier.height(12.dp))
 
-                DropdownMenuSelector(
-                    label = "Class",
-                    items = classes,
-                    selected = className,
-                    onItemSelected = { className = it }
-                )
+                if (!isStaff) {
+                    DropdownMenuSelector(
+                        label = "Class",
+                        items = classes,
+                        selected = className,
+                        onItemSelected = { className = it }
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
 
                 OutlinedTextField(
