@@ -456,17 +456,9 @@ fun ProfileScreen(
                     keyboardOptions = KeyboardOptions.Default.copy(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    textStyle = TextStyle(Color.Black),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.Black,
-                        unfocusedTextColor = Color.Black,
-                        focusedLabelColor = Color.DarkGray,
-                        unfocusedLabelColor = Color.Gray,
-                        cursorColor = Color.Black,
-                        focusedBorderColor = Color.DarkGray,
-                        unfocusedBorderColor = Color.LightGray
-                    )
+                    placeholder = { Text("Type your register number here!") }
                 )
+
 
                 Spacer(Modifier.height(36.dp))
 
