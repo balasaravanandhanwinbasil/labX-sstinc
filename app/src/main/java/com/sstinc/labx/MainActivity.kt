@@ -450,19 +450,18 @@ fun ProfileScreen(
                         selected = className,
                         onItemSelected = { className = it }
                     )
+                    Spacer(Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = registerNumber,
+                        onValueChange = { registerNumber = it },
+                        label = { Text("Register Number") },
+                        keyboardOptions = KeyboardOptions.Default.copy(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Type your register number here!") }
+                    )
                 }
-                Spacer(Modifier.height(12.dp))
-
-                OutlinedTextField(
-                    value = registerNumber,
-                    onValueChange = { registerNumber = it },
-                    label = { Text("Register Number") },
-                    keyboardOptions = KeyboardOptions.Default.copy(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Type your register number here!") }
-                )
-
 
                 Spacer(Modifier.height(36.dp))
 
