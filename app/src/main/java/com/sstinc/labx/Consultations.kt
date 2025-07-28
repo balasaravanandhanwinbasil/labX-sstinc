@@ -46,6 +46,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.filled.LocationOn
 import kotlinx.coroutines.tasks.await
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 
 // --- UTILS ---
 fun isoFormat(date: Date): String {
@@ -144,33 +147,26 @@ fun ConsultationsScreen(
     onEditConsultation: (Consultation, String) -> Unit,
     allUsers: List<User> = emptyList()
 ) {
-
-
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val db = FirebaseFirestore.getInstance()
 
     var isLoading by remember { mutableStateOf(true) }
-
     var accessToken by rememberSaveable { mutableStateOf<String?>(null) }
     var showFuture by remember { mutableStateOf(true) }
-
     var selectedStatus by remember { mutableStateOf("All") }
     val statusOptions = listOf("All", "Pending", "Approved", "Denied")
 
     // State for showing deny + approve reason dialog
     var denyDialogConsultation by remember { mutableStateOf<Consultation?>(null) }
     var denyReasonText by remember { mutableStateOf("") }
-
     var approveDialogConsultation by remember { mutableStateOf<Consultation?>(null) }
     var approveCommentText by remember { mutableStateOf("") }
-
     var buttonsEnabled by remember { mutableStateOf(true) }
 
     // Google Sign-In launcher for getting token
     val googleSignInLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
-
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
@@ -183,6 +179,9 @@ fun ConsultationsScreen(
                     }
                     accessToken = token
                     Toast.makeText(context, "Google Sign-in successful", Toast.LENGTH_SHORT).show()
+
+                    // If a consultation is pending student save, add event on demand here (handled below)
+                    // Or you can trigger event creation from button below after sign-in
                 }
             } catch (e: ApiException) {
                 Toast.makeText(context, "Google Sign-in failed: ${e.statusCode}", Toast.LENGTH_SHORT).show()
@@ -202,6 +201,107 @@ fun ConsultationsScreen(
         googleSignInLauncher.launch(signInIntent)
     }
 
+    // Helper: Add event to Google Calendar using REST API & OAuth token
+    suspend fun addEventToGoogleCalendar(
+        token: String,
+        consultation: Consultation,
+        attendeeEmail: String
+    ): Boolean {
+        // Build event JSON (simplified, adjust as needed)
+        val formatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.getDefault())
+        val startDateTime = consultation.date ?: return false
+        val endDateTime = Date(startDateTime.time + 30 * 60 * 1000) // 30 min duration
+
+        val eventJson = """
+            {
+              "summary": "Consultation with ${consultation.teacher.name}",
+              "description": "${consultation.comment}",
+              "start": {
+                "dateTime": "${formatter.format(startDateTime)}"
+              },
+              "end": {
+                "dateTime": "${formatter.format(endDateTime)}"
+              },
+              "attendees": [
+                {"email": "$attendeeEmail"}
+              ]
+            }
+        """.trimIndent()
+
+        return withContext(Dispatchers.IO) {
+            try {
+                val url = URL("https://www.googleapis.com/calendar/v3/calendars/primary/events")
+                val conn = url.openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.setRequestProperty("Authorization", "Bearer $token")
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.doOutput = true
+
+                conn.outputStream.use { os ->
+                    val input = eventJson.toByteArray(Charsets.UTF_8)
+                    os.write(input, 0, input.size)
+                }
+
+                val responseCode = conn.responseCode
+                conn.disconnect()
+                responseCode in 200..299
+            } catch (e: Exception) {
+                e.printStackTrace()
+                false
+            }
+        }
+    }
+
+    // Helper: Check for event conflicts in Google Calendar
+    suspend fun checkGoogleCalendarConflict(token: String, consultation: Consultation): Boolean {
+        val formatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.getDefault())
+        val startDateTime = consultation.date ?: return true
+        val endDateTime = Date(startDateTime.time + 30 * 60 * 1000) // 30 min duration
+
+        // URL encode times
+        val timeMin = URLEncoder.encode(formatter.format(startDateTime), "UTF-8")
+        val timeMax = URLEncoder.encode(formatter.format(endDateTime), "UTF-8")
+
+        return withContext(Dispatchers.IO) {
+            try {
+                val url = URL(
+                    "https://www.googleapis.com/calendar/v3/calendars/primary/events?" +
+                            "timeMin=$timeMin&timeMax=$timeMax&singleEvents=true"
+                )
+                val conn = url.openConnection() as HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("Authorization", "Bearer $token")
+                conn.doInput = true
+
+                val responseCode = conn.responseCode
+                if (responseCode !in 200..299) {
+                    conn.disconnect()
+                    return@withContext true // treat error as conflict for safety
+                }
+
+                val responseBody = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+
+                // Check if any events returned (excluding transparent or cancelled)
+                val json = JSONObject(responseBody)
+                val items = json.getJSONArray("items")
+                for (i in 0 until items.length()) {
+                    val event = items.getJSONObject(i)
+                    val transparency = event.optString("transparency", "")
+                    val status = event.optString("status", "")
+                    if (status != "cancelled" && transparency != "transparent") {
+                        // Conflict found
+                        return@withContext true
+                    }
+                }
+                false
+            } catch (e: Exception) {
+                e.printStackTrace()
+                true
+            }
+        }
+    }
+
     // Filter consultations
     val now = Date()
     val filteredConsultations = consultations.filter { consultation ->
@@ -218,7 +318,6 @@ fun ConsultationsScreen(
         dateFilter && statusFilter
     }
 
-
     // Helper to map email to display name
     fun getDisplayName(email: String): String {
         return allUsers.find { it.email == email }?.let { "${it.firstName} ${it.lastName}".trim() }
@@ -227,6 +326,7 @@ fun ConsultationsScreen(
 
     val isDark = isSystemInDarkTheme()
     val cardBg = if (!isDark) Color(0xFFE9E9F0) else Color(0xFF23232B)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -418,6 +518,8 @@ fun ConsultationsScreen(
                                     )
                                 }
                             }
+
+                            // STAFF CONTROLS for pending consultations
                             if (isStaff && isPending) {
                                 Spacer(modifier = Modifier.height(18.dp))
                                 Row(
@@ -429,7 +531,7 @@ fun ConsultationsScreen(
                                             approveDialogConsultation = consultation
                                             approveCommentText = ""
                                         },
-                                        enabled = true,
+                                        enabled = buttonsEnabled,
                                         shape = RoundedCornerShape(50),
                                         modifier = Modifier.weight(1f)
                                     ) { Text("Approve", modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp)) }
@@ -437,13 +539,15 @@ fun ConsultationsScreen(
                                         onClick = {
                                             denyDialogConsultation = consultation
                                         },
-                                        enabled = true,
+                                        enabled = buttonsEnabled,
                                         shape = RoundedCornerShape(50),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE74C3C)),
                                         modifier = Modifier.weight(1f)
                                     ) { Text("Deny", modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp)) }
                                 }
                             }
+
+                            // STUDENT CONTROLS: if pending and student owns it, allow cancel/delete
                             if (!isStaff && isPending && consultation.student == currentUser.email) {
                                 Spacer(modifier = Modifier.height(18.dp))
                                 Row(
@@ -468,6 +572,46 @@ fun ConsultationsScreen(
                                             .background(Color(0xFFF2F2F7), shape = RoundedCornerShape(50))
                                     ) {
                                         Icon(Icons.Default.Delete, contentDescription = "Delete Consultation", tint = Color(0xFFE74C3C))
+                                    }
+                                }
+                            }
+
+                            // STUDENT OPTION to save approved consultation to Google Calendar
+                            if (!isStaff && isApproved && consultation.student == currentUser.email) {
+                                Spacer(modifier = Modifier.height(18.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            // If no token, launch sign-in
+                                            if (accessToken == null) {
+                                                launchGoogleSignIn()
+                                            } else {
+                                                coroutineScope.launch {
+                                                    buttonsEnabled = false
+                                                    val token = accessToken!!
+                                                    // Check conflicts (should be none for student usually)
+                                                    val conflict = checkGoogleCalendarConflict(token, consultation)
+                                                    if (conflict) {
+                                                        Toast.makeText(context, "Time slot conflicts with existing event.", Toast.LENGTH_LONG).show()
+                                                    } else {
+                                                        val success = addEventToGoogleCalendar(token, consultation, currentUser.email)
+                                                        if (success) {
+                                                            Toast.makeText(context, "Consultation saved to your Google Calendar!", Toast.LENGTH_SHORT).show()
+                                                        } else {
+                                                            Toast.makeText(context, "Failed to save to Google Calendar.", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                    buttonsEnabled = true
+                                                }
+                                            }
+                                        },
+                                        enabled = buttonsEnabled,
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        Text("Save to Google Calendar", modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp))
                                     }
                                 }
                             }
@@ -504,33 +648,31 @@ fun ConsultationsScreen(
                         if (consultation != null) {
                             buttonsEnabled = false
                             coroutineScope.launch {
-                                db.collection("consultations").document(consultation.id)
-                                    .update(
-                                        mapOf(
-                                            "status" to "denied",
-                                            "reason" to denyReasonText.trim()
+                                try {
+                                    db.collection("consultations").document(consultation.id)
+                                        .update(
+                                            mapOf(
+                                                "status" to "denied",
+                                                "reason" to denyReasonText.trim()
+                                            )
                                         )
-                                    )
-                                    .addOnSuccessListener {
-                                        Toast.makeText(
-                                            context,
-                                            "Consultation denied with reason.",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        onRefresh()
-                                        denyDialogConsultation = null
-                                        denyReasonText = ""
-                                    }
-                                    .addOnFailureListener {
-                                        Toast.makeText(
-                                            context,
-                                            "Failed to update consultation.",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                    .also {
-                                        buttonsEnabled = true
-                                    }
+                                    Toast.makeText(
+                                        context,
+                                        "Consultation denied with reason.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    onRefresh()
+                                    denyDialogConsultation = null
+                                    denyReasonText = ""
+                                } catch (e: Exception) {
+                                    Toast.makeText(
+                                        context,
+                                        "Failed to update consultation.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } finally {
+                                    buttonsEnabled = true
+                                }
                             }
                         }
                     },
@@ -552,7 +694,7 @@ fun ConsultationsScreen(
         )
     }
 
-    // reason of acceot
+    // Approve reason dialog with Google Calendar check & event add
     if (approveDialogConsultation != null) {
         AlertDialog(
             onDismissRequest = {
@@ -578,52 +720,47 @@ fun ConsultationsScreen(
                         if (consultation != null) {
                             buttonsEnabled = false
                             coroutineScope.launch {
-                                val db = FirebaseFirestore.getInstance()
-                                val newStart = consultation.date ?: return@launch
-                                val newEnd = Date(newStart.time + 30 * 60 * 1000)
-
                                 try {
-                                    val conflictingQuery = db.collection("consultations")
-                                        .whereEqualTo("teacherEmail", consultation.teacher.email)
-                                        .whereEqualTo("status", "approved")
-                                        .get()
-                                        .await()
-
-                                    val conflictExists = conflictingQuery.documents.any { doc ->
-                                        val start = doc.getDate("date") ?: return@any false
-                                        val end = Date(start.time + 30 * 60 * 1000)
-                                        newStart.before(end) && newEnd.after(start)
-                                    }
-
-                                    if (conflictExists) {
-                                        Toast.makeText(context, "Time slot conflicts with another approved consultation.", Toast.LENGTH_LONG).show()
+                                    val token = accessToken
+                                    if (token == null) {
+                                        // Launch Google Sign-In and inform user to retry after sign-in
+                                        Toast.makeText(context, "Please sign in to Google to approve consultation with calendar.", Toast.LENGTH_LONG).show()
+                                        launchGoogleSignIn()
                                         buttonsEnabled = true
                                         return@launch
                                     }
 
+                                    // Check calendar conflict first
+                                    val conflict = checkGoogleCalendarConflict(token, consultation)
+                                    if (conflict) {
+                                        Toast.makeText(context, "Time slot conflicts with your Google Calendar events.", Toast.LENGTH_LONG).show()
+                                        buttonsEnabled = true
+                                        return@launch
+                                    }
+
+                                    // Update consultation status in Firestore to approved with comment
                                     db.collection("consultations").document(consultation.id)
                                         .update(
                                             mapOf(
                                                 "status" to "approved",
                                                 "comment" to approveCommentText.trim()
                                             )
-                                        )
-                                        .addOnSuccessListener {
-                                            Toast.makeText(context, "Consultation approved", Toast.LENGTH_SHORT).show()
-                                            onRefresh()
-                                            approveDialogConsultation = null
-                                            approveCommentText = ""
-                                        }
-                                        .addOnFailureListener {
-                                            Toast.makeText(context, "Failed to approve consultation", Toast.LENGTH_SHORT).show()
-                                        }
-                                        .also {
-                                            buttonsEnabled = true
-                                        }
+                                        ).await()
 
+                                    // Add event to staff Google Calendar
+                                    val added = addEventToGoogleCalendar(token, consultation, consultation.teacher.email)
+                                    if (!added) {
+                                        Toast.makeText(context, "Failed to add event to Google Calendar.", Toast.LENGTH_SHORT).show()
+                                    }
+
+                                    Toast.makeText(context, "Consultation approved and added to your calendar.", Toast.LENGTH_SHORT).show()
+                                    onRefresh()
+                                    approveDialogConsultation = null
+                                    approveCommentText = ""
                                 } catch (e: Exception) {
                                     e.printStackTrace()
-                                    Toast.makeText(context, "Error checking conflicts", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Error during approval process.", Toast.LENGTH_SHORT).show()
+                                } finally {
                                     buttonsEnabled = true
                                 }
                             }
@@ -647,6 +784,7 @@ fun ConsultationsScreen(
         )
     }
 }
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

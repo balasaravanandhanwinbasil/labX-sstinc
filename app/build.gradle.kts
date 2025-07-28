@@ -91,6 +91,7 @@ dependencies {
     implementation("com.google.api-client:google-api-client-android:1.34.0")
     implementation("com.google.api-client:google-api-client-gson:1.34.0")
     implementation("com.google.apis:google-api-services-calendar:v3-rev411-1.25.0")
+    implementation(libs.ads.mobile.sdk)
 
     // Testing dependencies
     testImplementation(libs.junit)
