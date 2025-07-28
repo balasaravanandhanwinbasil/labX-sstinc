@@ -1,4 +1,4 @@
-package com.example.orewaegoistda
+package com.sstinc.labx
 
 import android.content.Context
 import java.io.IOException
