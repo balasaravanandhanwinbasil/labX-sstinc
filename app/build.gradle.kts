@@ -110,4 +110,7 @@ dependencies {
 
     implementation("com.google.android.gms:play-services-auth:21.0.0")
     implementation("androidx.credentials:credentials:1.2.0-alpha03")
+
+    // Datastore
+    implementation("androidx.datastore:datastore-preferences:1.1.0-alpha06")
 }
