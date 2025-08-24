@@ -1,4 +1,4 @@
-package com.sstinc.labx
+package com.sstinc.teamx
 
 import android.widget.Toast
 import androidx.compose.foundation.clickable
@@ -30,7 +30,6 @@ data class ChatMessage(
     val replyToId: String? = null
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     currentUser: User,

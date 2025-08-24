@@ -1,4 +1,4 @@
-package com.sstinc.labx
+package com.sstinc.teamx
 
 import org.junit.Test
 

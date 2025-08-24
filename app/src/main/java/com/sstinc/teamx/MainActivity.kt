@@ -1,16 +1,14 @@
-package com.sstinc.labx
+package com.sstinc.teamx
 
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
@@ -19,7 +17,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -28,14 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.KeyboardType
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.firebase.auth.GoogleAuthProvider
-import com.sstinc.labx.ui.theme.LabXTheme
-import java.util.*
+import androidx.compose.ui.text.font.FontWeight
+import com.sstinc.teamx.ui.theme.LabXTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,7 +53,7 @@ class MainActivity : ComponentActivity() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFFE0FFFF))
+                        .background(MaterialTheme.colorScheme.background)
                 ) {
                     if (isLoggedIn) {
                         MainScreen(
@@ -118,10 +109,7 @@ fun MainScreen(
                     lastName = it.getString("lastName") ?: "",
                     email = it.getString("email") ?: "",
                     className = it.getString("className") ?: "",
-                    registerNumber = it.getString("registerNumber") ?: "",
-                    googleId = auth.currentUser?.providerData
-                        ?.firstOrNull { pd -> pd.providerId == "google.com" }
-                        ?.uid ?: ""
+                    registerNumber = it.getString("registerNumber") ?: ""
                 )
                 isStaff = user?.className.equals("Staff", ignoreCase = true)
             }
@@ -292,6 +280,7 @@ fun parseConsultation(doc: com.google.firebase.firestore.DocumentSnapshot): Cons
         val studentUid = doc.getString("studentUid") ?: ""
         val status = doc.getString("status") ?: "pending"
         val reason = doc.getString("reason") ?: ""
+        val location = doc.getString("location") ?: ""
 
         Consultation(
             id = doc.id,
@@ -301,12 +290,14 @@ fun parseConsultation(doc: com.google.firebase.firestore.DocumentSnapshot): Cons
             student = student,
             studentUid = studentUid,
             status = status,
-            reason = reason
+            reason = reason,
+            location = location
         )
     } catch (e: Exception) {
         null
     }
 }
+
 
 suspend fun loadConsultationsFromFirestore(
     db: FirebaseFirestore,
@@ -364,116 +355,142 @@ fun ProfileScreen(
     onSave: (User) -> Unit,
     isStaff: Boolean
 ) {
-    val context = LocalContext.current
+    val db = remember { FirebaseFirestore.getInstance() }
     val auth = FirebaseAuth.getInstance()
-    val db = FirebaseFirestore.getInstance()
-    var isLoading by remember { mutableStateOf(false) }
 
-    val launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
-        try {
-            val account = task.getResult(Exception::class.java) as GoogleSignInAccount
-            val credential = GoogleAuthProvider.getCredential(account.idToken, null)
-            isLoading = true
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
-            auth.signInWithCredential(credential)
-                .addOnSuccessListener {
-                    val user = auth.currentUser
-                    if (user != null) {
-                        val firstName = account.givenName ?: ""
-                        val lastName = account.familyName ?: ""
-                        val email = account.email ?: ""
-                        val googleId = account.id ?: ""
+    var firstName by remember { mutableStateOf("") }
+    var lastName by remember { mutableStateOf("") }
+    var registerNumber by remember { mutableStateOf("") }
+    var userClass by remember { mutableStateOf("") }
 
-                        val className = if (isStaff) "Staff" else ""
-                        val registerNumber = if (isStaff) "Staff" else ""
-
-                        val userData = mapOf(
-                            "firstName" to firstName,
-                            "lastName" to lastName,
-                            "email" to email,
-                            "googleId" to googleId,
-                            "className" to className,
-                            "registerNumber" to registerNumber
-                        )
-
-                        db.collection("users").document(uid).set(userData)
-                            .addOnSuccessListener {
-                                onSave(
-                                    User(
-                                        id = uid,
-                                        firstName = firstName,
-                                        lastName = lastName,
-                                        email = email,
-                                        googleId = googleId,
-                                        className = className,
-                                        registerNumber = registerNumber
-                                    )
-                                )
-                                Toast.makeText(context, "Signed in and saved!", Toast.LENGTH_SHORT).show()
-                            }
-                            .addOnFailureListener {
-                                Toast.makeText(context, "Firestore save failed: ${it.message}", Toast.LENGTH_SHORT).show()
-                            }
-                            .addOnCompleteListener {
-                                isLoading = false
-                            }
-                    }
+    // Load user data from Firestore
+    LaunchedEffect(uid) {
+        db.collection("users").document(uid).get()
+            .addOnSuccessListener { document ->
+                if (document.exists()) {
+                    firstName = document.getString("firstName") ?: ""
+                    lastName = document.getString("lastName") ?: ""
+                    registerNumber = document.getString("registerNumber") ?: ""
+                    userClass = document.getString("className") ?: ""
                 }
-                .addOnFailureListener {
-                    isLoading = false
-                    Toast.makeText(context, "Auth failed: ${it.message}", Toast.LENGTH_SHORT).show()
-                }
-
-        } catch (e: Exception) {
-            Toast.makeText(context, "Google Sign-In failed", Toast.LENGTH_SHORT).show()
-        }
+                isLoading = false
+            }
+            .addOnFailureListener {
+                errorMessage = "Failed to fetch user data"
+                isLoading = false
+            }
     }
 
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        if (isLoading) {
+    if (isLoading) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
-        } else {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp)
+        }
+        return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+        ) {
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.align(Alignment.CenterStart)
             ) {
-                Text("Profile")
-                Spacer(modifier = Modifier.height(24.dp))
-                Button(
-                    onClick = {
-                        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                            .requestEmail()
-                            .requestIdToken("756337817381-b0lfd07f31otlu73ek6l3p54ccp2mdfq.apps.googleusercontent.com")
-                            .build()
-                        val googleSignInClient = GoogleSignIn.getClient(context, gso)
-                        launcher.launch(googleSignInClient.signInIntent)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4285F4)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.AccountCircle, contentDescription = null, tint = Color.White)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Sign in with Google", color = Color.White)
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Button(
-                    onClick = { onDismiss() },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Gray),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Back", color = Color.White)
-                }
+                Icon(Icons.Default.ArrowBack, contentDescription = "Back")
             }
+
+            Row(modifier = Modifier.align(Alignment.Center)) {
+                Icon(Icons.Default.Person, contentDescription = "Profile")
+                Text(
+                    "Edit Profile",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        OutlinedTextField(
+            value = firstName,
+            onValueChange = { firstName = it },
+            label = { Text("First Name") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedTextField(
+            value = lastName,
+            onValueChange = { lastName = it },
+            label = { Text("Last Name") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        if (!isStaff) {
+            OutlinedTextField(
+                value = registerNumber,
+                onValueChange = { registerNumber = it },
+                label = { Text("Register Number") },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = userClass,
+                onValueChange = { userClass = it },
+                label = { Text("Class") },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            Button(
+                onClick = {
+                    val user = User(
+                        id = uid,
+                        firstName = firstName,
+                        lastName = lastName,
+                        registerNumber = registerNumber,
+                        className = userClass,
+                        email = auth.currentUser?.email ?: ""
+                    )
+                    db.collection("users").document(uid).set(user.toMap())
+                        .addOnSuccessListener { onSave(user) }
+                        .addOnFailureListener { errorMessage = "Failed to save user data" }
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                Text("Save", color = Color.White)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        errorMessage?.let {
+            Text(it, color = Color.Red)
         }
     }
 }
@@ -486,8 +503,7 @@ fun User.toMap(): Map<String, Any> {
         "lastName" to lastName,
         "email" to email,
         "className" to className,
-        "registerNumber" to registerNumber,
-        "googleId" to googleId
+        "registerNumber" to registerNumber
     )
 }
 
@@ -545,8 +561,7 @@ data class User(
     val lastName: String = "",
     val email: String = "",
     val className: String = "",
-    val registerNumber: String = "",
-    val googleId: String = ""
+    val registerNumber: String = ""
 )
 
 data class Staff(

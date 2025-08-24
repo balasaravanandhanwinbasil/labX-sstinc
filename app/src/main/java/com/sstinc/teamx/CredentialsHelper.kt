@@ -1,4 +1,4 @@
-package com.sstinc.labx
+package com.sstinc.teamx
 
 import android.content.Context
 import java.io.IOException

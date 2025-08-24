@@ -2,15 +2,16 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.google.services)
+
+    id("com.google.gms.google-services")
 }
 
 android {
-    namespace = "com.sstinc.labx"
+    namespace = "com.sstinc.teamx"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.sstinc.labx"
+        applicationId = "com.sstinc.teamx"
         minSdk = 24
         targetSdk = 36
         versionCode = 1
@@ -87,7 +88,6 @@ dependencies {
     // (Already included okhttp and gson above, so no need to duplicate)
 
     // Google Calendar API dependencies
-    implementation("com.google.android.gms:play-services-auth:20.7.0")
     implementation("com.google.api-client:google-api-client-android:1.34.0")
     implementation("com.google.api-client:google-api-client-gson:1.34.0")
     implementation("com.google.apis:google-api-services-calendar:v3-rev411-1.25.0")
@@ -110,6 +110,4 @@ dependencies {
 
     implementation("com.google.android.gms:play-services-auth:21.0.0")
     implementation("androidx.credentials:credentials:1.2.0-alpha03")
-
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
 }

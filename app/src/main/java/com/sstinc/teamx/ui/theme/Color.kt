@@ -1,4 +1,4 @@
-package com.sstinc.labx.ui.theme
+package com.sstinc.teamx.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

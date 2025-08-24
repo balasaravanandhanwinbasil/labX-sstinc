@@ -7,9 +7,9 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:371165767216:android:5b3a21026bcb09c84caff5",
+        "mobilesdk_app_id": "1:371165767216:android:47fa9a4d516f07214caff5",
         "android_client_info": {
-          "package_name": "com.sstinc.labx"
+          "package_name": "com.sstinc.teamx"
         }
       },
       "oauth_client": [],

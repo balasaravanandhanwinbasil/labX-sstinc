@@ -1,9 +1,11 @@
-package com.sstinc.labx
+package com.sstinc.teamx
 
 
 import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,9 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.android.gms.auth.GoogleAuthUtil
 import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
-import com.google.android.gms.common.api.Scope
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,10 +45,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.filled.LocationOn
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextAlign
+import java.util.Locale
+
 
 // --- UTILS ---
 fun isoFormat(date: Date): String {
@@ -134,6 +138,13 @@ suspend fun addEventToCalendar(
     }
 }
 
+fun formatTo12Hour(date: Date?): String {
+    if (date == null) return "N/A"
+    val formatter = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+    return formatter.format(date)
+}
+
+
 // --- COMPOSABLE SCREEN ---
 
 @Composable
@@ -164,7 +175,7 @@ fun ConsultationsScreen(
     var approveCommentText by remember { mutableStateOf("") }
     var buttonsEnabled by remember { mutableStateOf(true) }
 
-    // Google Sign-In launcher for getting token
+    // Google Sign-In launcher for getting token (unchanged)
     val googleSignInLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -179,126 +190,12 @@ fun ConsultationsScreen(
                     }
                     accessToken = token
                     Toast.makeText(context, "Google Sign-in successful", Toast.LENGTH_SHORT).show()
-
-                    // If a consultation is pending student save, add event on demand here (handled below)
-                    // Or you can trigger event creation from button below after sign-in
                 }
             } catch (e: ApiException) {
                 Toast.makeText(context, "Google Sign-in failed: ${e.statusCode}", Toast.LENGTH_SHORT).show()
             }
         } else {
             Toast.makeText(context, "Google Sign-in cancelled", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    fun launchGoogleSignIn() {
-        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestEmail()
-            .requestScopes(Scope("https://www.googleapis.com/auth/calendar.events"))
-            .build()
-        val googleSignInClient = GoogleSignIn.getClient(context, gso)
-        val signInIntent = googleSignInClient.signInIntent
-        googleSignInLauncher.launch(signInIntent)
-    }
-
-    // Helper: Add event to Google Calendar using REST API & OAuth token
-    suspend fun addEventToGoogleCalendar(
-        token: String,
-        consultation: Consultation,
-        attendeeEmail: String
-    ): Boolean {
-        // Build event JSON (simplified, adjust as needed)
-        val formatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.getDefault())
-        val startDateTime = consultation.date ?: return false
-        val endDateTime = Date(startDateTime.time + 30 * 60 * 1000) // 30 min duration
-
-        val eventJson = """
-            {
-              "summary": "Consultation with ${consultation.teacher.name}",
-              "description": "${consultation.comment}",
-              "start": {
-                "dateTime": "${formatter.format(startDateTime)}"
-              },
-              "end": {
-                "dateTime": "${formatter.format(endDateTime)}"
-              },
-              "attendees": [
-                {"email": "$attendeeEmail"}
-              ]
-            }
-        """.trimIndent()
-
-        return withContext(Dispatchers.IO) {
-            try {
-                val url = URL("https://www.googleapis.com/calendar/v3/calendars/primary/events")
-                val conn = url.openConnection() as HttpURLConnection
-                conn.requestMethod = "POST"
-                conn.setRequestProperty("Authorization", "Bearer $token")
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.doOutput = true
-
-                conn.outputStream.use { os ->
-                    val input = eventJson.toByteArray(Charsets.UTF_8)
-                    os.write(input, 0, input.size)
-                }
-
-                val responseCode = conn.responseCode
-                conn.disconnect()
-                responseCode in 200..299
-            } catch (e: Exception) {
-                e.printStackTrace()
-                false
-            }
-        }
-    }
-
-    // Helper: Check for event conflicts in Google Calendar
-    suspend fun checkGoogleCalendarConflict(token: String, consultation: Consultation): Boolean {
-        val formatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.getDefault())
-        val startDateTime = consultation.date ?: return true
-        val endDateTime = Date(startDateTime.time + 30 * 60 * 1000) // 30 min duration
-
-        // URL encode times
-        val timeMin = URLEncoder.encode(formatter.format(startDateTime), "UTF-8")
-        val timeMax = URLEncoder.encode(formatter.format(endDateTime), "UTF-8")
-
-        return withContext(Dispatchers.IO) {
-            try {
-                val url = URL(
-                    "https://www.googleapis.com/calendar/v3/calendars/primary/events?" +
-                            "timeMin=$timeMin&timeMax=$timeMax&singleEvents=true"
-                )
-                val conn = url.openConnection() as HttpURLConnection
-                conn.requestMethod = "GET"
-                conn.setRequestProperty("Authorization", "Bearer $token")
-                conn.doInput = true
-
-                val responseCode = conn.responseCode
-                if (responseCode !in 200..299) {
-                    conn.disconnect()
-                    return@withContext true // treat error as conflict for safety
-                }
-
-                val responseBody = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-
-                // Check if any events returned (excluding transparent or cancelled)
-                val json = JSONObject(responseBody)
-                val items = json.getJSONArray("items")
-                for (i in 0 until items.length()) {
-                    val event = items.getJSONObject(i)
-                    val transparency = event.optString("transparency", "")
-                    val status = event.optString("status", "")
-                    if (status != "cancelled" && transparency != "transparent") {
-                        // Conflict found
-                        return@withContext true
-                    }
-                }
-                false
-            } catch (e: Exception) {
-                e.printStackTrace()
-                true
-            }
         }
     }
 
@@ -333,7 +230,7 @@ fun ConsultationsScreen(
             .background(if (!isDark) Color.White else Color.Black)
             .padding(16.dp)
     ) {
-        // Header: Toggle + Request button
+        // Header: Toggle + Request button (unchanged)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -384,7 +281,8 @@ fun ConsultationsScreen(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(28.dp)
             ) {
-                items(filteredConsultations) { consultation ->
+                // use a stable key to avoid state mismatches
+                items(items = filteredConsultations, key = { it.id }) { consultation ->
                     var expanded by remember { mutableStateOf(false) }
                     val isDenied = consultation.status.equals("denied", ignoreCase = true)
                     val isApproved = consultation.status.equals("approved", ignoreCase = true)
@@ -423,7 +321,7 @@ fun ConsultationsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        if (isStaff) consultation.student else getDisplayName(consultation.teacher.name),
+                                        if (isStaff) getDisplayName(consultation.student) else getDisplayName(consultation.teacher.name),
                                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp),
                                         color = MaterialTheme.colorScheme.onBackground
                                     )
@@ -449,9 +347,7 @@ fun ConsultationsScreen(
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                consultation.date?.let {
-                                    SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(it)
-                                } ?: "N/A",
+                                formatTo12Hour(consultation.date),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -526,18 +422,23 @@ fun ConsultationsScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                                 ) {
+                                    // Approve: open the approve dialog (not perform approval immediately)
                                     Button(
                                         onClick = {
                                             approveDialogConsultation = consultation
-                                            approveCommentText = ""
+                                            approveCommentText = "" // optionally prefill
                                         },
                                         enabled = buttonsEnabled,
                                         shape = RoundedCornerShape(50),
                                         modifier = Modifier.weight(1f)
-                                    ) { Text("Approve", modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp)) }
+                                    ) {
+                                        Text("Approve", modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp))
+                                    }
+
                                     Button(
                                         onClick = {
                                             denyDialogConsultation = consultation
+                                            denyReasonText = ""
                                         },
                                         enabled = buttonsEnabled,
                                         shape = RoundedCornerShape(50),
@@ -547,7 +448,7 @@ fun ConsultationsScreen(
                                 }
                             }
 
-                            // STUDENT CONTROLS: if pending and student owns it, allow cancel/delete
+                            // STUDENT CONTROLS: (unchanged)
                             if (!isStaff && isPending && consultation.student == currentUser.email) {
                                 Spacer(modifier = Modifier.height(18.dp))
                                 Row(
@@ -575,46 +476,6 @@ fun ConsultationsScreen(
                                     }
                                 }
                             }
-
-                            // STUDENT OPTION to save approved consultation to Google Calendar
-                            if (!isStaff && isApproved && consultation.student == currentUser.email) {
-                                Spacer(modifier = Modifier.height(18.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    Button(
-                                        onClick = {
-                                            // If no token, launch sign-in
-                                            if (accessToken == null) {
-                                                launchGoogleSignIn()
-                                            } else {
-                                                coroutineScope.launch {
-                                                    buttonsEnabled = false
-                                                    val token = accessToken!!
-                                                    // Check conflicts (should be none for student usually)
-                                                    val conflict = checkGoogleCalendarConflict(token, consultation)
-                                                    if (conflict) {
-                                                        Toast.makeText(context, "Time slot conflicts with existing event.", Toast.LENGTH_LONG).show()
-                                                    } else {
-                                                        val success = addEventToGoogleCalendar(token, consultation, currentUser.email)
-                                                        if (success) {
-                                                            Toast.makeText(context, "Consultation saved to your Google Calendar!", Toast.LENGTH_SHORT).show()
-                                                        } else {
-                                                            Toast.makeText(context, "Failed to save to Google Calendar.", Toast.LENGTH_SHORT).show()
-                                                        }
-                                                    }
-                                                    buttonsEnabled = true
-                                                }
-                                            }
-                                        },
-                                        enabled = buttonsEnabled,
-                                        shape = RoundedCornerShape(50)
-                                    ) {
-                                        Text("Save to Google Calendar", modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp))
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -622,7 +483,7 @@ fun ConsultationsScreen(
         }
     }
 
-    // Deny reason dialog
+    // Deny reason dialog (await the update so onRefresh sees the new data)
     if (denyDialogConsultation != null) {
         AlertDialog(
             onDismissRequest = {
@@ -647,40 +508,35 @@ fun ConsultationsScreen(
                         val consultation = denyDialogConsultation
                         if (consultation != null) {
                             buttonsEnabled = false
-                            coroutineScope.launch {
-                                try {
-                                    db.collection("consultations").document(consultation.id)
-                                        .update(
-                                            mapOf(
-                                                "status" to "denied",
-                                                "reason" to denyReasonText.trim()
-                                            )
-                                        )
-                                    Toast.makeText(
-                                        context,
-                                        "Consultation denied with reason.",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+
+                            db.collection("consultations").document(consultation.id)
+                                .set(
+                                    mapOf(
+                                        "status" to "denied",
+                                        "reason" to denyReasonText.trim()
+                                    ),
+                                    SetOptions.merge()
+                                )
+                                .addOnSuccessListener {
+                                    Toast.makeText(context, "Consultation denied with reason.", Toast.LENGTH_SHORT).show()
                                     onRefresh()
                                     denyDialogConsultation = null
                                     denyReasonText = ""
-                                } catch (e: Exception) {
-                                    Toast.makeText(
-                                        context,
-                                        "Failed to update consultation.",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                } finally {
                                     buttonsEnabled = true
                                 }
-                            }
+                                .addOnFailureListener { e ->
+                                    e.printStackTrace()
+                                    Toast.makeText(context, "Failed to update consultation: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    buttonsEnabled = true
+                                }
                         }
                     },
                     enabled = denyReasonText.isNotBlank()
                 ) {
                     Text("Submit")
                 }
-            },
+            }
+            ,
             dismissButton = {
                 TextButton(
                     onClick = {
@@ -694,7 +550,8 @@ fun ConsultationsScreen(
         )
     }
 
-    // Approve reason dialog with Google Calendar check & event add
+    // Approve dialog (actual approval + calendar logic is here — unchanged except for naming consistency)
+    // Approve dialog (Firestore only, no Google Calendar)
     if (approveDialogConsultation != null) {
         AlertDialog(
             onDismissRequest = {
@@ -703,15 +560,33 @@ fun ConsultationsScreen(
             },
             title = { Text("Add an optional comment for approval") },
             text = {
-                OutlinedTextField(
-                    value = approveCommentText,
-                    onValueChange = { approveCommentText = it },
-                    label = { Text("Comment") },
-                    placeholder = { Text("Enter a comment (optional)") },
-                    singleLine = false,
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column {
+                    OutlinedTextField(
+                        value = approveCommentText,
+                        onValueChange = { approveCommentText = it },
+                        label = { Text("Comment") },
+                        placeholder = { Text("Enter a comment (optional)") },
+                        singleLine = false,
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Button(onClick = {
+                        val timestamp: Long = approveDialogConsultation?.date?.time
+                            ?: System.currentTimeMillis()
+
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            data = Uri.parse("content://com.android.calendar/time/$timestamp")
+                        }
+
+                        context.startActivity(intent)
+                    }) {
+                        Text("Check Google Calendar")
+                    }
+                }
+
             },
             confirmButton = {
                 TextButton(
@@ -721,24 +596,7 @@ fun ConsultationsScreen(
                             buttonsEnabled = false
                             coroutineScope.launch {
                                 try {
-                                    val token = accessToken
-                                    if (token == null) {
-                                        // Launch Google Sign-In and inform user to retry after sign-in
-                                        Toast.makeText(context, "Please sign in to Google to approve consultation with calendar.", Toast.LENGTH_LONG).show()
-                                        launchGoogleSignIn()
-                                        buttonsEnabled = true
-                                        return@launch
-                                    }
-
-                                    // Check calendar conflict first
-                                    val conflict = checkGoogleCalendarConflict(token, consultation)
-                                    if (conflict) {
-                                        Toast.makeText(context, "Time slot conflicts with your Google Calendar events.", Toast.LENGTH_LONG).show()
-                                        buttonsEnabled = true
-                                        return@launch
-                                    }
-
-                                    // Update consultation status in Firestore to approved with comment
+                                    // ✅ Just update Firestore to approved, no Google Calendar
                                     db.collection("consultations").document(consultation.id)
                                         .update(
                                             mapOf(
@@ -747,19 +605,13 @@ fun ConsultationsScreen(
                                             )
                                         ).await()
 
-                                    // Add event to staff Google Calendar
-                                    val added = addEventToGoogleCalendar(token, consultation, consultation.teacher.email)
-                                    if (!added) {
-                                        Toast.makeText(context, "Failed to add event to Google Calendar.", Toast.LENGTH_SHORT).show()
-                                    }
-
-                                    Toast.makeText(context, "Consultation approved and added to your calendar.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Consultation approved.", Toast.LENGTH_SHORT).show()
                                     onRefresh()
                                     approveDialogConsultation = null
                                     approveCommentText = ""
                                 } catch (e: Exception) {
                                     e.printStackTrace()
-                                    Toast.makeText(context, "Error during approval process.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Error approving consultation.", Toast.LENGTH_SHORT).show()
                                 } finally {
                                     buttonsEnabled = true
                                 }
@@ -799,10 +651,13 @@ fun CreateConsultationSheet(
     val db = FirebaseFirestore.getInstance()
 
     var selectedTeacher by remember { mutableStateOf<Staff?>(null) }
+    var showTeacherDialog by remember { mutableStateOf(false) }
+
     var selectedDate by remember { mutableStateOf<Date?>(null) }
     var selectedTime by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var location by remember { mutableStateOf("") }
     var comment by remember { mutableStateOf("") }
+
 
     val locationOptions = listOf(
         "Outside Staffroom",
@@ -815,17 +670,27 @@ fun CreateConsultationSheet(
 
     fun openDatePicker() {
         val cal = Calendar.getInstance()
-        DatePickerDialog(context, { _, y, m, d ->
-            cal.set(y, m, d)
-            selectedDate = cal.time
-        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+        DatePickerDialog(
+            context,
+            { _, y, m, d ->
+                cal.set(y, m, d)
+                selectedDate = cal.time
+            },
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH)
+        ).show()
     }
 
     fun openTimePicker() {
         val cal = Calendar.getInstance()
-        TimePickerDialog(context, { _, h, m ->
-            selectedTime = h to m
-        }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), true).show()
+        TimePickerDialog(
+            context,
+            { _, h, m -> selectedTime = h to m },
+            cal.get(Calendar.HOUR_OF_DAY),
+            cal.get(Calendar.MINUTE),
+            true
+        ).show()
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -837,40 +702,63 @@ fun CreateConsultationSheet(
 
             Spacer(Modifier.height(12.dp))
 
-            var searchQuery by remember { mutableStateOf("") }
-            val filteredTeachers = if (searchQuery.isBlank()) {
-                teacherList
-            } else {
-                teacherList.filter {
-                    it.name.contains(searchQuery, ignoreCase = true)
+            Button(
+                onClick = { showTeacherDialog = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(4.dp)
+                    ),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color.Transparent
+                ),
+                shape = RoundedCornerShape(4.dp),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
+                ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Start ,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = selectedTeacher?.name ?: "Select Teacher",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (selectedTeacher != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                label = { Text("Search Teacher") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+
+            if (showTeacherDialog) {
+                TeacherSelectionDialog(
+                    teacherList = teacherList,
+                    onDismiss = { showTeacherDialog = false },
+                    onTeacherSelected = { teacher ->
+                        selectedTeacher = teacher
+                    }
+                )
+            }
 
             Spacer(Modifier.height(12.dp))
 
-            DropdownMenuSelector(
-                label = "Teacher",
-                items = filteredTeachers.map { it.name },
-                selected = selectedTeacher?.name ?: "Select a teacher",
-                onItemSelected = { name -> selectedTeacher = teacherList.find { it.name == name } }
-            )
+            Text("Timing", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
 
-
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { openDatePicker() }, modifier = Modifier.weight(1f)) {
-                    Text(selectedDate?.let { SimpleDateFormat("dd/MM/yyyy").format(it) } ?: "Select Date")
+                    Text(
+                        selectedDate?.let { SimpleDateFormat("dd/MM/yyyy").format(it) }
+                            ?: "Select Date"
+                    )
                 }
                 OutlinedButton(onClick = { openTimePicker() }, modifier = Modifier.weight(1f)) {
-                    Text(selectedTime?.let { String.format("%02d:%02d", it.first, it.second) } ?: "Select Time")
+                    Text(
+                        selectedTime?.let { String.format("%02d:%02d", it.first, it.second) }
+                            ?: "Select Time"
+                    )
                 }
             }
 
@@ -944,142 +832,90 @@ fun CreateConsultationSheet(
             ) {
                 Text(if (consultationId == null) "Create Consultation" else "Update Consultation")
             }
-
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
-                Text("Cancel")
-            }
         }
     }
 }
 
+
 @Composable
-fun ConsultationsCalendarScreen(
-    currentUser: User,
-    isStaff: Boolean,
-    db: FirebaseFirestore = FirebaseFirestore.getInstance()
+fun TeacherSelectionDialog(
+    teacherList: List<Staff>,
+    onDismiss: () -> Unit,
+    onTeacherSelected: (Staff) -> Unit
 ) {
-    var consultations by remember { mutableStateOf<List<Consultation>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-    val sdf = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    var searchQuery by remember { mutableStateOf("") }
 
-    LaunchedEffect(currentUser.email, isStaff) {
-        isLoading = true
-        try {
-            val query = if (isStaff) {
-                db.collection("consultations")
-                    .whereEqualTo("teacherEmail", currentUser.email)
-                    .whereEqualTo("status", "approved")
-            } else {
-                db.collection("consultations")
-                    .whereEqualTo("student", currentUser.email)
-                    .whereEqualTo("status", "approved")
-            }
-
-
-            val snapshot = query.get().await()
-            val loaded = snapshot.documents.mapNotNull { doc ->
-                val teacherName = doc.getString("teacherName") ?: return@mapNotNull null
-                val teacherEmail = doc.getString("teacherEmail") ?: return@mapNotNull null
-                val dateTimestamp = doc.getTimestamp("date") ?: return@mapNotNull null
-                val comment = doc.getString("comment") ?: ""
-                val student = doc.getString("student") ?: ""
-                val studentUid = doc.getString("studentUid") ?: ""
-                val status = doc.getString("status") ?: "pending"
-                val reason = doc.getString("reason") ?: ""
-                val location = doc.getString("location") ?: ""
-
-                Consultation(
-                    id = doc.id,
-                    teacher = Staff(teacherName, teacherEmail),
-                    date = dateTimestamp.toDate(),
-                    comment = comment,
-                    student = student,
-                    studentUid = studentUid,
-                    status = status,
-                    reason = reason,
-                    location = location
-                )
-            }
-            consultations = loaded.sortedBy { it.date }
-        } catch (e: Exception) {
-            // Handle error (e.g. show a Toast or Snackbar)
-            consultations = emptyList()
-        }
-        isLoading = false
+    // Filtered teachers based on search
+    val filteredTeachers = remember(searchQuery, teacherList) {
+        if (searchQuery.isBlank()) teacherList
+        else teacherList.filter { it.name.contains(searchQuery, ignoreCase = true) }
     }
 
-    Scaffold() { paddingValues ->
-        if (isLoading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        } else if (consultations.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No consultations found.")
-            }
-        } else {
-            // Group consultations by date
-            val grouped = consultations.groupBy { sdf.format(it.date) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text("Select Teacher", style = MaterialTheme.typography.headlineSmall)
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Search") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    singleLine = true
+                )
 
-            LazyColumn(contentPadding = paddingValues) {
-                grouped.forEach { (dateString, consultationsForDate) ->
-                    item {
-                        Text(
-                            text = dateString,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                    items(consultationsForDate) { consultation ->
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp)
+                ) {
+                    if (filteredTeachers.isEmpty()) {
+                        item {
+                            Text(
+                                "No teachers found",
+                                modifier = Modifier.padding(8.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        ) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text(
-                                    if (isStaff) consultation.student else consultation.teacher.name,
-                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
-                                )
-                                Text(
-                                    text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(consultation.date),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                if (consultation.comment.isNotBlank()) {
-                                    Text("Note: ${consultation.comment}", style = MaterialTheme.typography.bodySmall)
-                                }
-                                if (consultation.location.isNotBlank()) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.LocationOn,
-                                            contentDescription = "Location",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = consultation.location,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                        }
+                    } else {
+                        items(filteredTeachers) { teacher ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onTeacherSelected(teacher)
+                                        onDismiss()
                                     }
-
-                                }
+                                    .padding(vertical = 12.dp, horizontal = 8.dp)
+                            ) {
+                                Text(
+                                    teacher.name,
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                                Divider()
                             }
                         }
                     }
                 }
             }
-        }
-    }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+        shape = RoundedCornerShape(16.dp)
+    )
 }
+
+
+
 
 
 fun Consultation.toMap(): Map<String, Any> {

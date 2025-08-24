@@ -1,5 +1,6 @@
-package com.sstinc.labx
+package com.sstinc.teamx
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,27 +34,29 @@ fun LoginScreen(onLoginSuccess: (accessToken: String?) -> Unit) {
     var confirmPassword by remember { mutableStateOf("") }
     var firstName by remember { mutableStateOf("") }
     var lastName by remember { mutableStateOf("") }
-    var isRegistering by remember { mutableStateOf(false) }
+    var isRegistering by remember { mutableStateOf(false) } // Login default
     var isStaffSignup by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
     var showAlert by remember { mutableStateOf(false) }
     var showPassword by remember { mutableStateOf(false) }
 
-    val classes = remember { (1..4).flatMap { l -> (1..10).map { lvl -> "S$l-${lvl.toString().padStart(2, '0')}" } } + listOf("Staff") }
-    val registers = remember { (1..30).map { it.toString().padStart(2, '0') } + listOf("Staff") }
+    var showForgotPasswordDialog by remember { mutableStateOf(false) }
+    var forgotEmail by remember { mutableStateOf("") }
+
+    val classes = remember { (1..4).flatMap { l -> (1..10).map { lvl -> "S$l-${lvl.toString().padStart(2, '0')}" } } }
+    val registers = remember { (1..30).map { it.toString().padStart(2, '0') } }
     var selectedClass by remember { mutableStateOf(classes.first()) }
     var selectedRegister by remember { mutableStateOf(registers.first()) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color.Black,
-        unfocusedTextColor = Color.Black,
-        focusedLabelColor = Color.DarkGray,
-        unfocusedLabelColor = Color.Gray,
-        cursorColor = Color.Black,
-        focusedBorderColor = Color.DarkGray,
+        focusedTextColor = MaterialTheme.colorScheme.onBackground,
+        unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+        focusedLabelColor = MaterialTheme.colorScheme.primary,
+        unfocusedLabelColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+        cursorColor = MaterialTheme.colorScheme.primary,
+        focusedBorderColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
         unfocusedBorderColor = Color.LightGray
     )
-
 
     fun validateEmail(email: String): Boolean {
         return if (isStaffSignup) {
@@ -108,7 +111,7 @@ fun LoginScreen(onLoginSuccess: (accessToken: String?) -> Unit) {
                                         .addOnCompleteListener { setUserDataTask ->
                                             if (setUserDataTask.isSuccessful) {
                                                 auth.signOut()
-                                                errorMessage = "Verification email sent. Please check your inbox."
+                                                errorMessage = "Verification email sent. To sign in, please verify your email by checking your inbox before we proceed."
                                                 showAlert = true
                                                 isRegistering = false
                                             } else {
@@ -147,16 +150,44 @@ fun LoginScreen(onLoginSuccess: (accessToken: String?) -> Unit) {
         }
     }
 
+    fun handleForgotPassword() {
+        if (forgotEmail.isBlank()) {
+            errorMessage = "Please enter your email"
+            showAlert = true
+            return
+        }
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(forgotEmail).matches()) {
+            errorMessage = "Please enter a valid email"
+            showAlert = true
+            return
+        }
+        auth.sendPasswordResetEmail(forgotEmail)
+            .addOnCompleteListener { task ->
+                if (task.isSuccessful) {
+                    errorMessage = "Password reset email sent."
+                    showAlert = true
+                    showForgotPasswordDialog = false
+                } else {
+                    errorMessage = task.exception?.localizedMessage ?: "Failed to send password reset email"
+                    showAlert = true
+                }
+            }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(24.dp)
+            .background(MaterialTheme.colorScheme.background),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.Center,
     ) {
+        // Logo
         Text(
             text = buildAnnotatedString {
-                append("Lab")
+                withStyle(style = SpanStyle(color = MaterialTheme.colorScheme.onBackground)) {
+                    append("Lab")
+                }
                 withStyle(style = SpanStyle(color = MaterialTheme.colorScheme.primary)) {
                     append("X")
                 }
@@ -165,7 +196,26 @@ fun LoginScreen(onLoginSuccess: (accessToken: String?) -> Unit) {
         )
         Spacer(Modifier.height(18.dp))
 
-        Text(text = if (isRegistering) "Sign Up" else "Log In", style = MaterialTheme.typography.headlineMedium)
+        // Role Toggle (Student / Staff)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            FilterChip(
+                selected = !isStaffSignup,
+                onClick = { isStaffSignup = false },
+                label = { Text("Student") }
+            )
+            Spacer(Modifier.width(8.dp))
+            FilterChip(
+                selected = isStaffSignup,
+                onClick = { isStaffSignup = true },
+                label = { Text("Staff") }
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+
+        Text(text = if (isRegistering) "Sign Up" else "Log In", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(16.dp))
 
         if (isRegistering) {
@@ -173,7 +223,7 @@ fun LoginScreen(onLoginSuccess: (accessToken: String?) -> Unit) {
                 firstName, { firstName = it },
                 label = { Text("First Name") },
                 modifier = Modifier.fillMaxWidth(),
-                textStyle = TextStyle(Color.Black),
+                textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
                 colors = fieldColors
             )
             Spacer(Modifier.height(8.dp))
@@ -181,16 +231,16 @@ fun LoginScreen(onLoginSuccess: (accessToken: String?) -> Unit) {
                 lastName, { lastName = it },
                 label = { Text("Last Name") },
                 modifier = Modifier.fillMaxWidth(),
-                textStyle = TextStyle(Color.Black),
+                textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
                 colors = fieldColors
             )
         }
 
         OutlinedTextField(
             email, { email = it },
-            label = { Text("School Email") },
+            label = { Text(if (isStaffSignup) "Staff Email" else "School Email") },
             modifier = Modifier.fillMaxWidth(),
-            textStyle = TextStyle(Color.Black),
+            textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
             colors = fieldColors
         )
 
@@ -204,7 +254,7 @@ fun LoginScreen(onLoginSuccess: (accessToken: String?) -> Unit) {
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-            textStyle = TextStyle(Color.Black),
+            textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
             colors = fieldColors
         )
 
@@ -214,7 +264,7 @@ fun LoginScreen(onLoginSuccess: (accessToken: String?) -> Unit) {
                 { confirmPassword = it },
                 label = { Text("Confirm Password") },
                 modifier = Modifier.fillMaxWidth(),
-                textStyle = TextStyle(Color.Black),
+                textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
                 colors = fieldColors
             )
 
@@ -227,13 +277,18 @@ fun LoginScreen(onLoginSuccess: (accessToken: String?) -> Unit) {
                     keyboardOptions = KeyboardOptions.Default.copy(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    textStyle = TextStyle(Color.Black),
+                    textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
                     colors = fieldColors
                 )
             }
+        }
 
-            TextButton(onClick = { isStaffSignup = !isStaffSignup }) {
-                Text(if (isStaffSignup) "Switch to Student Signup" else "Switch to Staff Signup")
+        Spacer(Modifier.height(8.dp))
+
+        // Forgot Password (only in login mode)
+        if (!isRegistering) {
+            TextButton(onClick = { showForgotPasswordDialog = true }) {
+                Text("Forgot Password?")
             }
         }
 
@@ -248,14 +303,44 @@ fun LoginScreen(onLoginSuccess: (accessToken: String?) -> Unit) {
         }
 
         Spacer(Modifier.height(16.dp))
-        Divider()
+        HorizontalDivider()
         Spacer(Modifier.height(16.dp))
+    }
+
+    if (showForgotPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { showForgotPasswordDialog = false },
+            title = { Text("Reset Password") },
+            text = {
+                Column {
+                    Text("Enter your email to receive a password reset link.")
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = forgotEmail,
+                        onValueChange = { forgotEmail = it },
+                        label = { Text("Email") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { handleForgotPassword() }) {
+                    Text("Send")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showForgotPasswordDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showAlert) {
         AlertDialog(
             onDismissRequest = { showAlert = false },
-            title = { Text("Authentication Error") },
+            title = { Text(if (errorMessage.contains("successful", true)) "Success" else "Authentication Error") },
             text = { Text(errorMessage) },
             confirmButton = {
                 TextButton(onClick = { showAlert = false }) {
