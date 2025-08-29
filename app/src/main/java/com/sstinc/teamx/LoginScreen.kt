@@ -3,7 +3,9 @@ package com.sstinc.teamx
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Visibility
@@ -26,6 +28,8 @@ import java.util.regex.Pattern
 
 @Composable
 fun LoginScreen(onLoginSuccess: (accessToken: String?) -> Unit) {
+    val scrollState = rememberScrollState()
+
     val auth = FirebaseAuth.getInstance()
     val db = FirebaseFirestore.getInstance()
 
@@ -111,7 +115,7 @@ fun LoginScreen(onLoginSuccess: (accessToken: String?) -> Unit) {
                                         .addOnCompleteListener { setUserDataTask ->
                                             if (setUserDataTask.isSuccessful) {
                                                 auth.signOut()
-                                                errorMessage = "Verification email sent. To sign in, please verify your email by checking your inbox before we proceed."
+                                                errorMessage = "Verification email sent. To sign in, please verify your email by checking your inbox and clicking on the link. Do note it might be in the spam folder."
                                                 showAlert = true
                                                 isRegistering = false
                                             } else {
@@ -177,177 +181,201 @@ fun LoginScreen(onLoginSuccess: (accessToken: String?) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(scrollState)
             .padding(24.dp)
             .background(MaterialTheme.colorScheme.background),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.Top
     ) {
-        // Logo
-        Text(
-            text = buildAnnotatedString {
-                withStyle(style = SpanStyle(color = MaterialTheme.colorScheme.onBackground)) {
-                    append("Lab")
-                }
-                withStyle(style = SpanStyle(color = MaterialTheme.colorScheme.primary)) {
-                    append("X")
-                }
-            },
-            style = MaterialTheme.typography.headlineLarge
-        )
-        Spacer(Modifier.height(18.dp))
-
-        // Role Toggle (Student / Staff)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp)
+                .background(MaterialTheme.colorScheme.background),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            FilterChip(
-                selected = !isStaffSignup,
-                onClick = { isStaffSignup = false },
-                label = { Text("Student") }
+            // Logo
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(style = SpanStyle(color = MaterialTheme.colorScheme.onBackground)) {
+                        append("Lab")
+                    }
+                    withStyle(style = SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                        append("X")
+                    }
+                },
+                style = MaterialTheme.typography.headlineLarge
             )
-            Spacer(Modifier.width(8.dp))
-            FilterChip(
-                selected = isStaffSignup,
-                onClick = { isStaffSignup = true },
-                label = { Text("Staff") }
-            )
-        }
-        Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
 
-        Text(text = if (isRegistering) "Sign Up" else "Log In", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
-        Spacer(Modifier.height(16.dp))
-
-        if (isRegistering) {
-            OutlinedTextField(
-                firstName, { firstName = it },
-                label = { Text("First Name") },
+            // Role Toggle (Student / Staff)
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
-                colors = fieldColors
+                horizontalArrangement = Arrangement.Center
+            ) {
+                FilterChip(
+                    selected = !isStaffSignup,
+                    onClick = { isStaffSignup = false },
+                    label = { Text("Student") }
+                )
+                Spacer(Modifier.width(8.dp))
+                FilterChip(
+                    selected = isStaffSignup,
+                    onClick = { isStaffSignup = true },
+                    label = { Text("Staff") }
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = if (isRegistering) "Sign Up" else "Log In",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground
             )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                lastName, { lastName = it },
-                label = { Text("Last Name") },
-                modifier = Modifier.fillMaxWidth(),
-                textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
-                colors = fieldColors
-            )
-        }
+            Spacer(Modifier.height(16.dp))
 
-        OutlinedTextField(
-            email, { email = it },
-            label = { Text(if (isStaffSignup) "Staff Email" else "School Email") },
-            modifier = Modifier.fillMaxWidth(),
-            textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
-            colors = fieldColors
-        )
-
-        OutlinedTextField(
-            password, { password = it },
-            label = { Text("Password") },
-            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                IconButton(onClick = { showPassword = !showPassword }) {
-                    Icon(Icons.Filled.Visibility, contentDescription = null)
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
-            colors = fieldColors
-        )
-
-        if (isRegistering) {
-            OutlinedTextField(
-                confirmPassword,
-                { confirmPassword = it },
-                label = { Text("Confirm Password") },
-                modifier = Modifier.fillMaxWidth(),
-                textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
-                colors = fieldColors
-            )
-
-            if (!isStaffSignup) {
-                ClassDropdown(options = classes, selected = selectedClass, onSelectedChange = { selectedClass = it })
+            if (isRegistering) {
                 OutlinedTextField(
-                    value = selectedRegister,
-                    onValueChange = { selectedRegister = it },
-                    label = { Text("Index No.") },
-                    keyboardOptions = KeyboardOptions.Default.copy(keyboardType = KeyboardType.Number),
-                    singleLine = true,
+                    firstName, { firstName = it },
+                    label = { Text("First Name") },
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
+                    colors = fieldColors
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    lastName, { lastName = it },
+                    label = { Text("Last Name") },
                     modifier = Modifier.fillMaxWidth(),
                     textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
                     colors = fieldColors
                 )
             }
-        }
 
-        Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                email, { email = it },
+                label = { Text(if (isStaffSignup) "Staff Email" else "School Email") },
+                modifier = Modifier.fillMaxWidth(),
+                textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
+                colors = fieldColors
+            )
 
-        // Forgot Password (only in login mode)
-        if (!isRegistering) {
-            TextButton(onClick = { showForgotPasswordDialog = true }) {
-                Text("Forgot Password?")
-            }
-        }
+            OutlinedTextField(
+                password, { password = it },
+                label = { Text("Password") },
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showPassword = !showPassword }) {
+                        Icon(Icons.Filled.Visibility, contentDescription = null)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
+                colors = fieldColors
+            )
 
-        Spacer(Modifier.height(24.dp))
+            if (isRegistering) {
+                OutlinedTextField(
+                    confirmPassword,
+                    { confirmPassword = it },
+                    label = { Text("Confirm Password") },
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
+                    colors = fieldColors
+                )
 
-        Button(onClick = { handleEmailPasswordAuth() }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (isRegistering) "Sign Up" else "Log In")
-        }
-
-        TextButton(onClick = { isRegistering = !isRegistering }) {
-            Text(if (isRegistering) "Have an account? Log In" else "No account? Sign Up")
-        }
-
-        Spacer(Modifier.height(16.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(16.dp))
-    }
-
-    if (showForgotPasswordDialog) {
-        AlertDialog(
-            onDismissRequest = { showForgotPasswordDialog = false },
-            title = { Text("Reset Password") },
-            text = {
-                Column {
-                    Text("Enter your email to receive a password reset link.")
-                    Spacer(Modifier.height(8.dp))
+                if (!isStaffSignup) {
+                    ClassDropdown(
+                        options = classes,
+                        selected = selectedClass,
+                        onSelectedChange = { selectedClass = it })
                     OutlinedTextField(
-                        value = forgotEmail,
-                        onValueChange = { forgotEmail = it },
-                        label = { Text("Email") },
+                        value = selectedRegister,
+                        onValueChange = { selectedRegister = it },
+                        label = { Text("Index No.") },
+                        keyboardOptions = KeyboardOptions.Default.copy(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = TextStyle(MaterialTheme.colorScheme.onBackground),
+                        colors = fieldColors
                     )
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { handleForgotPassword() }) {
-                    Text("Send")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showForgotPasswordDialog = false }) {
-                    Text("Cancel")
-                }
             }
-        )
-    }
 
-    if (showAlert) {
-        AlertDialog(
-            onDismissRequest = { showAlert = false },
-            title = { Text(if (errorMessage.contains("successful", true)) "Success" else "Authentication Error") },
-            text = { Text(errorMessage) },
-            confirmButton = {
-                TextButton(onClick = { showAlert = false }) {
-                    Text("OK")
+            Spacer(Modifier.height(8.dp))
+
+            // Forgot Password (only in login mode)
+            if (!isRegistering) {
+                TextButton(onClick = { showForgotPasswordDialog = true }) {
+                    Text("Forgot Password?")
                 }
             }
-        )
+
+            Spacer(Modifier.height(24.dp))
+
+            Button(onClick = { handleEmailPasswordAuth() }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (isRegistering) "Sign Up" else "Log In")
+            }
+
+            TextButton(onClick = { isRegistering = !isRegistering }) {
+                Text(if (isRegistering) "Have an account? Log In" else "No account? Sign Up")
+            }
+
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(16.dp))
+        }
+
+        if (showForgotPasswordDialog) {
+            AlertDialog(
+                onDismissRequest = { showForgotPasswordDialog = false },
+                title = { Text("Reset Password") },
+                text = {
+                    Column {
+                        Text("Enter your email to receive a password reset link.")
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = forgotEmail,
+                            onValueChange = { forgotEmail = it },
+                            label = { Text("Email") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { handleForgotPassword() }) {
+                        Text("Send")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showForgotPasswordDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
+
+        if (showAlert) {
+            AlertDialog(
+                onDismissRequest = { showAlert = false },
+                title = {
+                    Text(
+                        if (
+                            errorMessage.contains("successful", ignoreCase = true) ||
+                            errorMessage.contains("Verification email sent", ignoreCase = true)
+                        ) "Successful!" else "Authentication Error"
+                    )
+                },
+                text = { Text(errorMessage) },
+                confirmButton = {
+                    TextButton(onClick = { showAlert = false }) {
+                        Text("OK")
+                    }
+                }
+            )
+        }
     }
 }
 

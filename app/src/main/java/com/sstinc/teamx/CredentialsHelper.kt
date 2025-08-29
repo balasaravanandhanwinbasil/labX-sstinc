@@ -1,5 +1,7 @@
 package com.sstinc.teamx
 
+/*
+
 import android.content.Context
 import java.io.IOException
 
@@ -59,3 +61,6 @@ object CredentialsHelper {
         }
     }
 }
+
+
+ */

@@ -64,80 +64,6 @@ fun isoFormat(date: Date): String {
 
 // --- GOOGLE CALENDAR API CALLS ---
 
-suspend fun checkIfTimeSlotFree(
-    accessToken: String,
-    startTime: Date,
-    endTime: Date
-): Boolean {
-    val client = OkHttpClient()
-
-    val bodyJson = JSONObject().apply {
-        put("timeMin", isoFormat(startTime))
-        put("timeMax", isoFormat(endTime))
-        put("timeZone", "Asia/Singapore")
-        put("items", JSONArray().put(JSONObject().put("id", "primary")))
-    }
-
-    val requestBody = RequestBody.create(
-        "application/json".toMediaTypeOrNull(),
-        bodyJson.toString()
-    )
-
-    val request = Request.Builder()
-        .url("https://www.googleapis.com/calendar/v3/freeBusy")
-        .addHeader("Authorization", "Bearer $accessToken")
-        .post(requestBody)
-        .build()
-
-    return withContext(Dispatchers.IO) {
-        val response = client.newCall(request).execute()
-        if (!response.isSuccessful) return@withContext false
-
-        val json = JSONObject(response.body?.string() ?: "")
-        val busyArray = json.getJSONObject("calendars").getJSONObject("primary").getJSONArray("busy")
-        busyArray.length() == 0
-    }
-}
-
-suspend fun addEventToCalendar(
-    accessToken: String,
-    consultation: Consultation
-): Boolean {
-    val client = OkHttpClient()
-
-    val start = consultation.date ?: return false
-    val end = Date(start.time + 30 * 60 * 1000)
-
-    val eventJson = JSONObject().apply {
-        put("summary", "Consultation with ${consultation.student}")
-        put("description", consultation.comment ?: "")
-        put("start", JSONObject().apply {
-            put("dateTime", isoFormat(start))
-            put("timeZone", "Asia/Singapore")
-        })
-        put("end", JSONObject().apply {
-            put("dateTime", isoFormat(end))
-            put("timeZone", "Asia/Singapore")
-        })
-    }
-
-    val requestBody = RequestBody.create(
-        "application/json".toMediaTypeOrNull(),
-        eventJson.toString()
-    )
-
-    val request = Request.Builder()
-        .url("https://www.googleapis.com/calendar/v3/calendars/primary/events")
-        .addHeader("Authorization", "Bearer $accessToken")
-        .post(requestBody)
-        .build()
-
-    return withContext(Dispatchers.IO) {
-        val response = client.newCall(request).execute()
-        response.isSuccessful
-    }
-}
-
 fun formatTo12Hour(date: Date?): String {
     if (date == null) return "N/A"
     val formatter = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
@@ -219,6 +145,13 @@ fun ConsultationsScreen(
     fun getDisplayName(email: String): String {
         return allUsers.find { it.email == email }?.let { "${it.firstName} ${it.lastName}".trim() }
             ?: email
+    }
+
+    fun getStudentInfo(email: String): String? {
+        val user = allUsers.find { it.email == email }
+        return if (user != null && user.className.isNotBlank() && user.registerNumber.isNotBlank()) {
+            "${user.className} • ${user.registerNumber}"
+        } else null
     }
 
     val isDark = isSystemInDarkTheme()
@@ -321,7 +254,7 @@ fun ConsultationsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        if (isStaff) getDisplayName(consultation.student) else getDisplayName(consultation.teacher.name),
+                                        text = if (isStaff) getDisplayName(consultation.student) else getDisplayName(consultation.teacher.name),
                                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp),
                                         color = MaterialTheme.colorScheme.onBackground
                                     )
@@ -773,7 +706,7 @@ fun CreateConsultationSheet(
             OutlinedTextField(
                 value = comment,
                 onValueChange = { comment = it },
-                label = { Text("Comment") },
+                label = { Text("Comment (add things like duration, what is the consultation for, etc.)") },
                 modifier = Modifier.fillMaxWidth()
             )
 

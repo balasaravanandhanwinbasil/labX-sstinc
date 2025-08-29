@@ -366,6 +366,12 @@ fun ProfileScreen(
     var registerNumber by remember { mutableStateOf("") }
     var userClass by remember { mutableStateOf("") }
 
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var deleteInput by remember { mutableStateOf("") }
+
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
     // Load user data from Firestore
     LaunchedEffect(uid) {
         db.collection("users").document(uid).get()
@@ -418,8 +424,15 @@ fun ProfileScreen(
                     fontWeight = FontWeight.Bold
                 )
             }
-        }
 
+            // Trash can button at top-right
+            IconButton(
+                onClick = { showDeleteConfirm = true },
+                modifier = Modifier.align(Alignment.CenterEnd)
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = "Delete Account", tint = Color.Red)
+            }
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -487,13 +500,99 @@ fun ProfileScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         errorMessage?.let {
             Text(it, color = Color.Red)
         }
     }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Confirm Deletion", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text(
+                        "This will PERMANENTLY delete your account, including all consultations and data. " +
+                                "This action cannot be undone.\n\n" +
+                                "To confirm, type DELETE below:"
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = deleteInput,
+                        onValueChange = { deleteInput = it },
+                        label = { Text("Type DELETE") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (deleteInput == "DELETE") {
+                            showDeleteConfirm = false
+                            coroutineScope.launch {
+                                try {
+                                    db.collection("users").document(uid).delete().await()
+
+                                    val consultationsSnapshot = db.collection("consultations")
+                                        .whereEqualTo("studentUid", uid)
+                                        .get()
+                                        .await()
+                                    for (doc in consultationsSnapshot.documents) {
+                                        db.collection("consultations").document(doc.id).delete()
+                                    }
+
+                                    val teacherConsultations = db.collection("consultations")
+                                        .whereEqualTo("teacherEmail", auth.currentUser?.email)
+                                        .get()
+                                        .await()
+                                    for (doc in teacherConsultations.documents) {
+                                        db.collection("consultations").document(doc.id).delete()
+                                    }
+
+                                    auth.currentUser?.delete()?.await()
+                                    FirebaseAuth.getInstance().signOut()
+
+                                    Toast.makeText(
+                                        context,
+                                        "Your account has been deleted",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+
+                                    onDismiss()
+                                } catch (e: Exception) {
+                                    e.printStackTrace()
+                                    Toast.makeText(
+                                        context,
+                                        "Failed to delete account: ${e.message}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "You must type 'DELETE' to confirm!",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                ) {
+                    Text("Delete", color = Color.Red)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
+
 
 
 // Extension function to convert User to Map<String, Any> for Firestore
