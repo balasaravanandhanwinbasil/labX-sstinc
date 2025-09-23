@@ -26,6 +26,7 @@ import kotlinx.coroutines.tasks.await
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import com.sstinc.teamx.ui.theme.LabXTheme
 
 class MainActivity : ComponentActivity() {
@@ -96,6 +97,19 @@ fun MainScreen(
 
     var consultationListener by remember { mutableStateOf<ListenerRegistration?>(null) }
     val coroutineScope = rememberCoroutineScope()
+
+    var isMaintenance by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        db.collection("settings").document("maintenance")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    error.printStackTrace()
+                    return@addSnapshotListener
+                }
+                isMaintenance = snapshot?.getBoolean("value") == true
+            }
+    }
 
     suspend fun loadUserAndData() {
         if (uid == null) return
@@ -175,6 +189,11 @@ fun MainScreen(
         coroutineScope.launch {
             loadUserAndData()
         }
+    }
+
+    if (isMaintenance) {
+        MaintenanceScreen()
+        return
     }
 
     Scaffold(
@@ -715,117 +734,39 @@ fun LocationDropdown(
 }
 
 @Composable
-fun LabBookingScreen(modifier: Modifier = Modifier) {
-    val timeSlots = listOf(
-        "08:00", "08:20", "08:40", "09:00",
-        "09:20", "09:40", "10:00", "10:20",
-        "10:40", "11:00", "11:20", "11:40",
-        "12:00", "12:20", "12:40", "13:00",
-        "13:20", "13:40", "14:00", "14:20",
-        "14:40", "15:00", "15:20", "15:40",
-        "16:00", "16:20", "16:40", "17:00",
-        "17:20", "17:40", "18:00", "18:20"
-    )
-
-    val locations = listOf("Research Lab", "Physics Lab", "Chemistry Lab", "Biology Lab")
-
-    var selectedLocation by remember { mutableStateOf(locations.first()) }
-
-    // Store start and end indices of the selection range:
-    var selectionStartIndex by remember { mutableStateOf<Int?>(null) }
-    var selectionEndIndex by remember { mutableStateOf<Int?>(null) }
-
-    // Helper to check if a slot is selected in the range
-    fun isSlotSelected(index: Int): Boolean {
-        val start = selectionStartIndex
-        val end = selectionEndIndex
-        return if (start != null && end != null) {
-            index in minOf(start, end)..maxOf(start, end)
-        } else {
-            start == index
-        }
-    }
-
-    val context = LocalContext.current
-
-    Column(modifier = modifier.padding(16.dp)) {
-        Text("Book a Lab", style = MaterialTheme.typography.titleLarge)
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        LocationDropdown(
-            locations = locations,
-            selectedLocation = selectedLocation,
-            onLocationSelected = { selectedLocation = it }
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text("Select Time Slot", style = MaterialTheme.typography.titleMedium)
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        val chunkedSlots = timeSlots.chunked(4) // 4 columns
-
-        Column {
-            chunkedSlots.forEachIndexed { rowIndex, rowSlots ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rowSlots.forEachIndexed { colIndex, slot ->
-                        val slotIndex = rowIndex * 4 + colIndex
-
-                        Button(
-                            onClick = {
-                                when {
-                                    selectionStartIndex == null -> {
-                                        // Start new selection range
-                                        selectionStartIndex = slotIndex
-                                        selectionEndIndex = null
-                                    }
-                                    selectionEndIndex == null -> {
-                                        // Set end of selection range or reset if same slot
-                                        selectionEndIndex = if (slotIndex == selectionStartIndex) null else slotIndex
-                                    }
-                                    else -> {
-                                        // Reset to new start slot
-                                        selectionStartIndex = slotIndex
-                                        selectionEndIndex = null
-                                    }
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isSlotSelected(slotIndex)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = if (isSlotSelected(slotIndex)) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                            ),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(slot)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Button(
-            onClick = {
-                val startIndex = selectionStartIndex
-                val endIndex = selectionEndIndex ?: selectionStartIndex
-                if (startIndex != null && endIndex != null) {
-                    val startTime = timeSlots[minOf(startIndex, endIndex)]
-                    val endTime = timeSlots[maxOf(startIndex, endIndex)]
-                    Toast.makeText(context, "Booked $selectedLocation from $startTime to $endTime", Toast.LENGTH_SHORT).show()
-                }
-            },
-            enabled = selectionStartIndex != null,
-            modifier = Modifier.fillMaxWidth()
+fun MaintenanceScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("Confirm Booking")
+            Icon(
+                imageVector = Icons.Filled.Build,
+                contentDescription = "Maintenance",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(80.dp)
+            )
+            Text(
+                "LabX is under maintenance!",
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                "Sorry for the inconvenience.\nPlease wait while we fix the issue.\n\nThank you for your patience ❤️",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
+
+
+
 
