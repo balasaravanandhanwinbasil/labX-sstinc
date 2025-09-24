@@ -4,6 +4,7 @@ package com.sstinc.teamx
 import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -761,11 +762,51 @@ fun CreateConsultationSheet(
                             "location" to location
                         )
 
+                        val sendEmail: () -> Unit = {
+                            // Format date nicely
+                            val formattedDate = SimpleDateFormat("dd MMMM yyyy 'at' hh:mm a", Locale.getDefault())
+                                .format(startCal.time)
+
+                            val emailBody = """
+                Dear Staff Member,
+
+                You have received a new consultation request from a student.
+
+                Student Details:
+                • Email: ${currentUser.email}
+                • Register Number: ${currentUser.registerNumber}
+
+                Consultation Details:
+                • Date: $formattedDate
+                • Location: $location
+                • Student's Comment: $comment
+
+                Please review this request and respond accordingly.
+
+                Best regards,
+                LabX App
+            """.trimIndent()
+
+                            val emailIntent = Intent(Intent.ACTION_SENDTO)
+                            val emailUri = Uri.parse("mailto:")
+                            emailIntent.data = emailUri
+                            emailIntent.putExtra(Intent.EXTRA_EMAIL, arrayOf(selectedTeacher!!.email))
+                            emailIntent.putExtra(Intent.EXTRA_SUBJECT, "New Consultation Request")
+                            emailIntent.putExtra(Intent.EXTRA_TEXT, emailBody)
+
+                            try {
+                                context.startActivity(emailIntent)
+                            } catch (e: ActivityNotFoundException) {
+                                Toast.makeText(context, "No email app found", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+
                         if (consultationId == null) {
                             db.collection("consultations")
                                 .add(data)
                                 .addOnSuccessListener {
                                     Toast.makeText(context, "Consultation created", Toast.LENGTH_SHORT).show()
+                                    sendEmail()
                                     onSuccess()
                                 }
                                 .addOnFailureListener { e ->
@@ -777,6 +818,7 @@ fun CreateConsultationSheet(
                                 .set(data, SetOptions.merge())
                                 .addOnSuccessListener {
                                     Toast.makeText(context, "Consultation updated", Toast.LENGTH_SHORT).show()
+                                    sendEmail()
                                     onSuccess()
                                 }
                                 .addOnFailureListener { e ->
@@ -788,7 +830,8 @@ fun CreateConsultationSheet(
                     } else {
                         Toast.makeText(context, "Please fill all fields", Toast.LENGTH_SHORT).show()
                     }
-                },
+                }
+                ,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = selectedTeacher != null && selectedDate != null &&
                         selectedStartTime.value != null && selectedEndTime.value != null
