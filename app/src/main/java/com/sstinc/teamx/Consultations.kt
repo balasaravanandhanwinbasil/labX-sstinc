@@ -585,12 +585,13 @@ fun CreateConsultationSheet(
 
     var selectedTeacher by remember { mutableStateOf<Staff?>(null) }
     var showTeacherDialog by remember { mutableStateOf(false) }
-
     var selectedDate by remember { mutableStateOf<Date?>(null) }
-    var selectedTime by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
+    val selectedStartTime = remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val selectedEndTime = remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
     var location by remember { mutableStateOf("") }
     var comment by remember { mutableStateOf("") }
-
 
     val locationOptions = listOf(
         "Outside Staffroom",
@@ -615,11 +616,11 @@ fun CreateConsultationSheet(
         ).show()
     }
 
-    fun openTimePicker() {
+    fun openTimePicker(targetTime: MutableState<Pair<Int, Int>?>) {
         val cal = Calendar.getInstance()
         TimePickerDialog(
             context,
-            { _, h, m -> selectedTime = h to m },
+            { _, h, m -> targetTime.value = h to m },
             cal.get(Calendar.HOUR_OF_DAY),
             cal.get(Calendar.MINUTE),
             true
@@ -635,6 +636,7 @@ fun CreateConsultationSheet(
 
             Spacer(Modifier.height(12.dp))
 
+            // Teacher selection
             Button(
                 onClick = { showTeacherDialog = true },
                 modifier = Modifier
@@ -645,79 +647,104 @@ fun CreateConsultationSheet(
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                         shape = RoundedCornerShape(4.dp)
                     ),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = Color.Transparent
-                ),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent),
                 shape = RoundedCornerShape(4.dp),
                 elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-                ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Start ,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = selectedTeacher?.name ?: "Select Teacher",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (selectedTeacher != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            ) {
+                Text(
+                    selectedTeacher?.name ?: "Select Teacher",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (selectedTeacher != null) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-
 
             if (showTeacherDialog) {
                 TeacherSelectionDialog(
                     teacherList = teacherList,
                     onDismiss = { showTeacherDialog = false },
-                    onTeacherSelected = { teacher ->
-                        selectedTeacher = teacher
-                    }
+                    onTeacherSelected = { teacher -> selectedTeacher = teacher }
                 )
             }
 
             Spacer(Modifier.height(12.dp))
 
-            Text("Timing", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-
+            // Date picker
+            Text("Select Date", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = { openDatePicker() }, modifier = Modifier.fillMaxWidth()) {
+                Text(selectedDate?.let { SimpleDateFormat("dd/MM/yyyy").format(it) } ?: "Select Date")
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Time pickers
+            Text("Select Timing", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { openDatePicker() }, modifier = Modifier.weight(1f)) {
-                    Text(
-                        selectedDate?.let { SimpleDateFormat("dd/MM/yyyy").format(it) }
-                            ?: "Select Date"
-                    )
+                OutlinedButton(onClick = { openTimePicker(selectedStartTime) }, modifier = Modifier.weight(1f)) {
+                    Text(selectedStartTime.value?.let { String.format("%02d:%02d", it.first, it.second) } ?: "Select Start Time")
                 }
-                OutlinedButton(onClick = { openTimePicker() }, modifier = Modifier.weight(1f)) {
-                    Text(
-                        selectedTime?.let { String.format("%02d:%02d", it.first, it.second) }
-                            ?: "Select Time"
-                    )
+                OutlinedButton(onClick = { openTimePicker(selectedEndTime) }, modifier = Modifier.weight(1f)) {
+                    Text(selectedEndTime.value?.let { String.format("%02d:%02d", it.first, it.second) } ?: "Select End Time")
                 }
             }
 
+            Spacer(Modifier.height(8.dp))
+
+            // Display schedule nicely
+            if (selectedDate != null && selectedStartTime.value != null && selectedEndTime.value != null) {
+                val formattedDate = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(selectedDate!!)
+                val formattedTime = String.format(
+                    "%02d:%02d - %02d:%02d",
+                    selectedStartTime.value!!.first, selectedStartTime.value!!.second,
+                    selectedEndTime.value!!.first, selectedEndTime.value!!.second
+                )
+                Text("Scheduled: $formattedDate, $formattedTime",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary)
+            } else {
+                Text("Enter your timing!", style = MaterialTheme.typography.bodyMedium)
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Location
             DropdownMenuSelector(
                 label = "Location",
                 items = locationOptions,
                 selected = if (location.isBlank()) "Select a location" else location,
-                onItemSelected = { selected -> location = selected }
+                onItemSelected = { location = it }
             )
 
             Spacer(Modifier.height(12.dp))
+
+            // Comment
             OutlinedTextField(
                 value = comment,
                 onValueChange = { comment = it },
-                label = { Text("Comment (add things like duration, what is the consultation for, etc.)") },
+                label = { Text("Comment (add reasons)") },
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(Modifier.height(24.dp))
+
+            // Submit button
             Button(
                 onClick = {
-                    if (selectedTeacher != null && selectedDate != null && selectedTime != null) {
-                        val cal = Calendar.getInstance().apply {
+                    if (selectedTeacher != null && selectedDate != null &&
+                        selectedStartTime.value != null && selectedEndTime.value != null
+                    ) {
+                        val startCal = Calendar.getInstance().apply {
                             time = selectedDate!!
-                            set(Calendar.HOUR_OF_DAY, selectedTime!!.first)
-                            set(Calendar.MINUTE, selectedTime!!.second)
+                            set(Calendar.HOUR_OF_DAY, selectedStartTime.value!!.first)
+                            set(Calendar.MINUTE, selectedStartTime.value!!.second)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }
+                        val endCal = Calendar.getInstance().apply {
+                            time = selectedDate!!
+                            set(Calendar.HOUR_OF_DAY, selectedEndTime.value!!.first)
+                            set(Calendar.MINUTE, selectedEndTime.value!!.second)
                             set(Calendar.SECOND, 0)
                             set(Calendar.MILLISECOND, 0)
                         }
@@ -725,7 +752,8 @@ fun CreateConsultationSheet(
                         val data = hashMapOf(
                             "teacherName" to selectedTeacher!!.name,
                             "teacherEmail" to selectedTeacher!!.email,
-                            "date" to com.google.firebase.Timestamp(cal.time),
+                            "date" to com.google.firebase.Timestamp(startCal.time),
+                            "endTime" to com.google.firebase.Timestamp(endCal.time),
                             "comment" to comment,
                             "student" to currentUser.email,
                             "studentUid" to currentUser.id,
@@ -746,7 +774,7 @@ fun CreateConsultationSheet(
                         } else {
                             db.collection("consultations")
                                 .document(consultationId)
-                                .set(data, com.google.firebase.firestore.SetOptions.merge())
+                                .set(data, SetOptions.merge())
                                 .addOnSuccessListener {
                                     Toast.makeText(context, "Consultation updated", Toast.LENGTH_SHORT).show()
                                     onSuccess()
@@ -755,20 +783,21 @@ fun CreateConsultationSheet(
                                     Toast.makeText(context, "Failed to update: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
                                 }
                         }
+
                         onDismiss()
                     } else {
                         Toast.makeText(context, "Please fill all fields", Toast.LENGTH_SHORT).show()
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = selectedTeacher != null && selectedDate != null && selectedTime != null
+                enabled = selectedTeacher != null && selectedDate != null &&
+                        selectedStartTime.value != null && selectedEndTime.value != null
             ) {
                 Text(if (consultationId == null) "Create Consultation" else "Update Consultation")
             }
         }
     }
 }
-
 
 @Composable
 fun TeacherSelectionDialog(
@@ -861,7 +890,8 @@ fun Consultation.toMap(): Map<String, Any> {
         "studentUid" to studentUid,
         "status" to status,
         "reason" to reason,
-        "location" to location
+        "location" to location,
+        "endTime" to endtime
     )
 }
 
@@ -869,10 +899,12 @@ data class Consultation(
     val id: String = UUID.randomUUID().toString(),
     val teacher: Staff,
     val date: Date,
+    val endtime: Date,
     val comment: String,
     val student: String,
     val studentUid: String = "",
-    val status: String = "pending",
+    val status: String = "",
     val reason: String = "",
     val location: String = ""
 )
+

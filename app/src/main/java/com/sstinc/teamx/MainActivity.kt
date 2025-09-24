@@ -279,7 +279,11 @@ fun MainScreen(
                         user = updatedUser
                         showProfile = false
                     },
-                    isStaff = isStaff
+                    isStaff = isStaff,
+                    onLogout = {
+                        auth.signOut()
+                        onLogout()
+                    }
                 )
             }
         }
@@ -287,19 +291,19 @@ fun MainScreen(
 }
 
 
-// --- parseConsultation.kt ---
 
 fun parseConsultation(doc: com.google.firebase.firestore.DocumentSnapshot): Consultation? {
     return try {
         val teacherName = doc.getString("teacherName") ?: return null
         val teacherEmail = doc.getString("teacherEmail") ?: ""
-        val timestamp = doc.getDate("date") ?: return null
         val comment = doc.getString("comment") ?: ""
         val student = doc.getString("student") ?: ""
-        val studentUid = doc.getString("studentUid") ?: ""
         val status = doc.getString("status") ?: "pending"
         val reason = doc.getString("reason") ?: ""
         val location = doc.getString("location") ?: ""
+
+        val timestamp = doc.getDate("date") ?: return null
+        val endtime = doc.getDate("endTime") ?: return null
 
         Consultation(
             id = doc.id,
@@ -307,10 +311,10 @@ fun parseConsultation(doc: com.google.firebase.firestore.DocumentSnapshot): Cons
             date = timestamp,
             comment = comment,
             student = student,
-            studentUid = studentUid,
             status = status,
             reason = reason,
-            location = location
+            location = location,
+            endtime = endtime
         )
     } catch (e: Exception) {
         null
@@ -366,253 +370,6 @@ fun ScreenWithTopBar(
         }
     }
 }
-
-@Composable
-fun ProfileScreen(
-    uid: String,
-    onDismiss: () -> Unit,
-    onSave: (User) -> Unit,
-    isStaff: Boolean
-) {
-    val db = remember { FirebaseFirestore.getInstance() }
-    val auth = FirebaseAuth.getInstance()
-
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    var firstName by remember { mutableStateOf("") }
-    var lastName by remember { mutableStateOf("") }
-    var registerNumber by remember { mutableStateOf("") }
-    var userClass by remember { mutableStateOf("") }
-
-    var showDeleteConfirm by remember { mutableStateOf(false) }
-    var deleteInput by remember { mutableStateOf("") }
-
-    val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-
-    // Load user data from Firestore
-    LaunchedEffect(uid) {
-        db.collection("users").document(uid).get()
-            .addOnSuccessListener { document ->
-                if (document.exists()) {
-                    firstName = document.getString("firstName") ?: ""
-                    lastName = document.getString("lastName") ?: ""
-                    registerNumber = document.getString("registerNumber") ?: ""
-                    userClass = document.getString("className") ?: ""
-                }
-                isLoading = false
-            }
-            .addOnFailureListener {
-                errorMessage = "Failed to fetch user data"
-                isLoading = false
-            }
-    }
-
-    if (isLoading) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-        return
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp)
-        ) {
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.align(Alignment.CenterStart)
-            ) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-            }
-
-            Row(modifier = Modifier.align(Alignment.Center)) {
-                Icon(Icons.Default.Person, contentDescription = "Profile")
-                Text(
-                    "Edit Profile",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            // Trash can button at top-right
-            IconButton(
-                onClick = { showDeleteConfirm = true },
-                modifier = Modifier.align(Alignment.CenterEnd)
-            ) {
-                Icon(Icons.Default.Delete, contentDescription = "Delete Account", tint = Color.Red)
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        OutlinedTextField(
-            value = firstName,
-            onValueChange = { firstName = it },
-            label = { Text("First Name") },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedTextField(
-            value = lastName,
-            onValueChange = { lastName = it },
-            label = { Text("Last Name") },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (!isStaff) {
-            OutlinedTextField(
-                value = registerNumber,
-                onValueChange = { registerNumber = it },
-                label = { Text("Register Number") },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            OutlinedTextField(
-                value = userClass,
-                onValueChange = { userClass = it },
-                label = { Text("Class") },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            Button(
-                onClick = {
-                    val user = User(
-                        id = uid,
-                        firstName = firstName,
-                        lastName = lastName,
-                        registerNumber = registerNumber,
-                        className = userClass,
-                        email = auth.currentUser?.email ?: ""
-                    )
-                    db.collection("users").document(uid).set(user.toMap())
-                        .addOnSuccessListener { onSave(user) }
-                        .addOnFailureListener { errorMessage = "Failed to save user data" }
-                },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-            ) {
-                Text("Save", color = Color.White)
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        errorMessage?.let {
-            Text(it, color = Color.Red)
-        }
-    }
-
-    if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Confirm Deletion", fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    Text(
-                        "This will PERMANENTLY delete your account, including all consultations and data. " +
-                                "This action cannot be undone.\n\n" +
-                                "To confirm, type DELETE below:"
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = deleteInput,
-                        onValueChange = { deleteInput = it },
-                        label = { Text("Type DELETE") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (deleteInput == "DELETE") {
-                            showDeleteConfirm = false
-                            coroutineScope.launch {
-                                try {
-                                    db.collection("users").document(uid).delete().await()
-
-                                    val consultationsSnapshot = db.collection("consultations")
-                                        .whereEqualTo("studentUid", uid)
-                                        .get()
-                                        .await()
-                                    for (doc in consultationsSnapshot.documents) {
-                                        db.collection("consultations").document(doc.id).delete()
-                                    }
-
-                                    val teacherConsultations = db.collection("consultations")
-                                        .whereEqualTo("teacherEmail", auth.currentUser?.email)
-                                        .get()
-                                        .await()
-                                    for (doc in teacherConsultations.documents) {
-                                        db.collection("consultations").document(doc.id).delete()
-                                    }
-
-                                    auth.currentUser?.delete()?.await()
-                                    FirebaseAuth.getInstance().signOut()
-
-                                    Toast.makeText(
-                                        context,
-                                        "Your account has been deleted",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-
-                                    onDismiss()
-                                } catch (e: Exception) {
-                                    e.printStackTrace()
-                                    Toast.makeText(
-                                        context,
-                                        "Failed to delete account: ${e.message}",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            }
-                        } else {
-                            Toast.makeText(
-                                context,
-                                "You must type 'DELETE' to confirm!",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    }
-                ) {
-                    Text("Delete", color = Color.Red)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-}
-
-
 
 // Extension function to convert User to Map<String, Any> for Firestore
 fun User.toMap(): Map<String, Any> {
